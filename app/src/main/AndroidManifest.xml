@@ -4,13 +4,12 @@
 
     <application
         android:allowBackup="true"
-        android:icon="@android:drawable/ic_menu_gallery"
         android:label="Cartoon Bubble Shooter"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
 
         <activity
-            android:name=".MainActivity"
+            android:name="com.bubbleshooter.cartoon.MainActivity"
             android:exported="true">
 
             <intent-filter>
