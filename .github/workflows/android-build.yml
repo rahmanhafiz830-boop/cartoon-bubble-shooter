@@ -30,20 +30,12 @@ jobs:
         with:
           gradle-version: '8.13'
 
-            - name: Validate Android Manifest
-        run: |
-          python3 -c "import xml.etree.ElementTree as ET; ET.parse('app/src/main/AndroidManifest.xml'); print('MANIFEST XML IS VALID')"
-
-      - name: Build Debug APK
-        run: gradle assembleDebug --stacktrace --info
-
-      - name: Build Debug APK
-        run: gradle assembleDebug --stacktrace --info
-        
       - name: Validate Android Manifest
         run: |
           python3 -c "import xml.etree.ElementTree as ET; ET.parse('app/src/main/AndroidManifest.xml'); print('MANIFEST XML IS VALID')"
 
+      - name: Build Debug APK
+        run: gradle assembleDebug --stacktrace
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
