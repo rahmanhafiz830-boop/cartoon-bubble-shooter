@@ -277,7 +277,6 @@ fun BubbleShooterGame() {
                             var released = false
 
                             while (!released) {
-                                val event = awaitPointerEvent()
                                 val change = event.changes.firstOrNull()
 
                                 if (change == null) {
