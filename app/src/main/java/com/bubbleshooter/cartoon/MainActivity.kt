@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.input.pointer.awaitPointerEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -54,7 +55,9 @@ private fun createBoard(level: Int): List<List<Int>> {
         List(COLS) { col ->
             if (row < filledRows) {
                 (row + col + level) % bubbleColors.size
-            } else -1
+            } else {
+                -1
+            }
         }
     }
 }
@@ -195,7 +198,7 @@ fun BubbleShooterGame() {
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
 
-        // Cartoon-style game logo banner
+        // Game logo
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -213,6 +216,7 @@ fun BubbleShooterGame() {
                     fontSize = 29.sp,
                     fontWeight = FontWeight.ExtraBold
                 )
+
                 Text(
                     "SHOOTER",
                     color = Color.White,
@@ -270,30 +274,33 @@ fun BubbleShooterGame() {
                                 requireUnconsumed = false
                             )
 
-                            // Show aim line immediately on touch
                             aimPoint = down.position
                             aiming = true
 
                             var released = false
 
-                            while (!released) {
-                                val change = event.changes.firstOrNull()
+                            awaitPointerEventScope {
+                                while (!released) {
+                                    val event = awaitPointerEvent()
 
-                                if (change == null) {
-                                    released = true
-                                } else {
-                                    aimPoint = change.position
-                                    released = !change.pressed
+                                    val change = event.changes.firstOrNull()
+
+                                    if (change != null) {
+                                        aimPoint = change.position
+                                        released = !change.pressed
+                                    } else {
+                                        released = true
+                                    }
                                 }
                             }
 
                             val column = (
-                                aimPoint.x / (size.width / COLS)
-                            ).toInt()
+                                aimPoint.x /
+                                    (size.width.toFloat() / COLS)
+                                ).toInt()
 
                             shoot(column)
 
-                            // Hide aim line immediately after release
                             aiming = false
                         }
                     }
@@ -301,15 +308,21 @@ fun BubbleShooterGame() {
 
                 val cellWidth = size.width / COLS
                 val cellHeight = size.height / (ROWS + 2)
-                val radius = minOf(cellWidth, cellHeight) * 0.46f
 
-                // Bubble board
+                // Compact bubbles with small gaps
+                val radius = minOf(
+                    cellWidth,
+                    cellHeight
+                ) * 0.46f
+
+                // Draw bubble board
                 for (r in 0 until ROWS) {
                     for (c in 0 until COLS) {
 
                         val colorIndex = board[r][c]
 
                         if (colorIndex >= 0) {
+
                             val center = Offset(
                                 c * cellWidth + cellWidth / 2,
                                 r * cellHeight + cellHeight / 2
@@ -338,23 +351,29 @@ fun BubbleShooterGame() {
                     size.height - cellHeight * 0.8f
                 )
 
-                // Aim line is visible ONLY while finger is touching
+                // Aim line appears only while touching
                 if (aiming) {
 
                     val aim = Offset(
                         aimPoint.x.coerceIn(0f, size.width),
-                        aimPoint.y.coerceIn(0f, shooter.y - 20f)
+                        aimPoint.y.coerceIn(
+                            0f,
+                            shooter.y - 20f
+                        )
                     )
 
                     val dx = aim.x - shooter.x
                     val dy = aim.y - shooter.y
 
-                    val length = sqrt(dx * dx + dy * dy)
-                        .coerceAtLeast(1f)
+                    val length = sqrt(
+                        dx * dx + dy * dy
+                    ).coerceAtLeast(1f)
 
                     val endPoint = Offset(
-                        shooter.x + dx / length * size.height * 0.55f,
-                        shooter.y + dy / length * size.height * 0.55f
+                        shooter.x +
+                            dx / length * size.height * 0.55f,
+                        shooter.y +
+                            dy / length * size.height * 0.55f
                     )
 
                     drawLine(
@@ -399,7 +418,10 @@ fun BubbleShooterGame() {
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceEvenly
         ) {
-            Button(onClick = { restartLevel() }) {
+
+            Button(
+                onClick = { restartLevel() }
+            ) {
                 Text("RETRY")
             }
 
@@ -433,7 +455,9 @@ fun BubbleShooterGame() {
 
 @Composable
 private fun GameInfo(label: String, value: String) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
         Text(
             label,
             color = Color.LightGray,
