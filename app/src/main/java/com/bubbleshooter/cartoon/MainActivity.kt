@@ -301,7 +301,7 @@ fun BubbleShooterGame() {
 
                 val cellWidth = size.width / COLS
                 val cellHeight = size.height / (ROWS + 2)
-                val radius = minOf(cellWidth, cellHeight) * 0.49f
+                val radius = minOf(cellWidth, cellHeight) * 0.46f
 
                 // Bubble board
                 for (r in 0 until ROWS) {
