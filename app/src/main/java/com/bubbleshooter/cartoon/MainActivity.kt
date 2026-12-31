@@ -8,7 +8,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -18,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.input.pointer.awaitPointerEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -48,13 +50,12 @@ private const val ROWS = 9
 
 private fun createBoard(level: Int): List<List<Int>> {
     val filledRows = (3 + (level - 1) / 3).coerceAtMost(7)
+
     return List(ROWS) { row ->
         List(COLS) { col ->
             if (row < filledRows) {
                 (row + col + level) % bubbleColors.size
-            } else {
-                -1
-            }
+            } else -1
         }
     }
 }
@@ -65,6 +66,7 @@ private fun findGroup(
     startCol: Int,
     color: Int
 ): List<Pair<Int, Int>> {
+
     val found = mutableSetOf<Pair<Int, Int>>()
     val queue = ArrayDeque<Pair<Int, Int>>()
     queue.add(startRow to startCol)
@@ -116,8 +118,8 @@ fun BubbleShooterGame() {
     var gameOver by remember { mutableStateOf(false) }
     var levelComplete by remember { mutableStateOf(false) }
 
-    var aimPoint by remember { mutableStateOf(Offset.Zero) }
     var aiming by remember { mutableStateOf(false) }
+    var aimPoint by remember { mutableStateOf(Offset.Zero) }
 
     val targetScore = level * 30
 
@@ -189,17 +191,37 @@ fun BubbleShooterGame() {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF17132E))
+            .background(Color(0xFF101B50))
             .padding(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
 
-        Text(
-            "BUBBLE SHOOTER",
-            color = Color.White,
-            fontSize = 27.sp,
-            fontWeight = FontWeight.ExtraBold
-        )
+        // Cartoon-style game logo banner
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Color(0xFF263DAD),
+                    RoundedCornerShape(22.dp)
+                )
+                .padding(vertical = 12.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    "🫧 BUBBLE 🫧",
+                    color = Color(0xFFFFD740),
+                    fontSize = 29.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Text(
+                    "SHOOTER",
+                    color = Color.White,
+                    fontSize = 25.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+            }
+        }
 
         Spacer(Modifier.height(12.dp))
 
@@ -212,11 +234,12 @@ fun BubbleShooterGame() {
             GameInfo("BEST", "$highScore")
         }
 
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(10.dp))
 
         Text(
             "TARGET: $targetScore",
             color = Color(0xFFFFD740),
+            fontSize = 19.sp,
             fontWeight = FontWeight.Bold
         )
 
@@ -227,7 +250,7 @@ fun BubbleShooterGame() {
                 .weight(1f)
                 .fillMaxWidth()
                 .background(
-                    Color(0xFF28234B),
+                    Color(0xFF172D78),
                     RoundedCornerShape(18.dp)
                 )
                 .padding(8.dp)
@@ -242,28 +265,39 @@ fun BubbleShooterGame() {
                         gameOver,
                         levelComplete
                     ) {
-                        detectDragGestures(
-                            onDragStart = {
-                                aiming = true
-                                aimPoint = it
-                            },
-                            onDrag = { change, _ ->
-                                aimPoint = change.position
-                            },
-                            onDragEnd = {
-                                if (aiming) {
-                                    val column = (
-                                        aimPoint.x / (size.width / COLS)
-                                    ).toInt()
+                        awaitEachGesture {
 
-                                    shoot(column)
+                            val down = awaitFirstDown(
+                                requireUnconsumed = false
+                            )
+
+                            // Show aim line immediately on touch
+                            aimPoint = down.position
+                            aiming = true
+
+                            var released = false
+
+                            while (!released) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull()
+
+                                if (change == null) {
+                                    released = true
+                                } else {
+                                    aimPoint = change.position
+                                    released = !change.pressed
                                 }
-                                aiming = false
-                            },
-                            onDragCancel = {
-                                aiming = false
                             }
-                        )
+
+                            val column = (
+                                aimPoint.x / (size.width / COLS)
+                            ).toInt()
+
+                            shoot(column)
+
+                            // Hide aim line immediately after release
+                            aiming = false
+                        }
                     }
             ) {
 
@@ -271,14 +305,13 @@ fun BubbleShooterGame() {
                 val cellHeight = size.height / (ROWS + 2)
                 val radius = minOf(cellWidth, cellHeight) * 0.38f
 
-                // Draw bubbles
+                // Bubble board
                 for (r in 0 until ROWS) {
                     for (c in 0 until COLS) {
 
                         val colorIndex = board[r][c]
 
                         if (colorIndex >= 0) {
-
                             val center = Offset(
                                 c * cellWidth + cellWidth / 2,
                                 r * cellHeight + cellHeight / 2
@@ -291,7 +324,7 @@ fun BubbleShooterGame() {
                             )
 
                             drawCircle(
-                                color = Color.White.copy(alpha = 0.35f),
+                                color = Color.White.copy(alpha = 0.4f),
                                 radius = radius * 0.25f,
                                 center = Offset(
                                     center.x - radius * 0.3f,
@@ -302,43 +335,38 @@ fun BubbleShooterGame() {
                     }
                 }
 
-                // Shooter position
                 val shooter = Offset(
                     size.width / 2,
                     size.height - cellHeight * 0.8f
                 )
 
-                val aim = if (aiming) {
-                    Offset(
+                // Aim line is visible ONLY while finger is touching
+                if (aiming) {
+
+                    val aim = Offset(
                         aimPoint.x.coerceIn(0f, size.width),
                         aimPoint.y.coerceIn(0f, shooter.y - 20f)
                     )
-                } else {
-                    Offset(
-                        shooter.x,
-                        shooter.y - size.height * 0.42f
+
+                    val dx = aim.x - shooter.x
+                    val dy = aim.y - shooter.y
+
+                    val length = sqrt(dx * dx + dy * dy)
+                        .coerceAtLeast(1f)
+
+                    val endPoint = Offset(
+                        shooter.x + dx / length * size.height * 0.55f,
+                        shooter.y + dy / length * size.height * 0.55f
+                    )
+
+                    drawLine(
+                        color = Color.White,
+                        start = shooter,
+                        end = endPoint,
+                        strokeWidth = 5f,
+                        cap = StrokeCap.Round
                     )
                 }
-
-                val dx = aim.x - shooter.x
-                val dy = aim.y - shooter.y
-
-                val length = sqrt(dx * dx + dy * dy)
-                    .coerceAtLeast(1f)
-
-                val endPoint = Offset(
-                    shooter.x + dx / length * size.height * 0.55f,
-                    shooter.y + dy / length * size.height * 0.55f
-                )
-
-                // White aiming line
-                drawLine(
-                    color = Color.White,
-                    start = shooter,
-                    end = endPoint,
-                    strokeWidth = 4f,
-                    cap = StrokeCap.Round
-                )
 
                 // Shooter bubble
                 drawCircle(
@@ -361,9 +389,9 @@ fun BubbleShooterGame() {
         Spacer(Modifier.height(10.dp))
 
         Text(
-            "DRAG TO AIM • RELEASE TO SHOOT",
+            "TOUCH • DRAG TO AIM • RELEASE TO SHOOT",
             color = Color.White,
-            fontSize = 13.sp,
+            fontSize = 12.sp,
             fontWeight = FontWeight.Bold
         )
 
@@ -371,10 +399,8 @@ fun BubbleShooterGame() {
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically
+            horizontalArrangement = Arrangement.SpaceEvenly
         ) {
-
             Button(onClick = { restartLevel() }) {
                 Text("RETRY")
             }
@@ -413,7 +439,7 @@ private fun GameInfo(label: String, value: String) {
         Text(
             label,
             color = Color.LightGray,
-            fontSize = 11.sp
+            fontSize = 12.sp
         )
 
         Text(
