@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -13,19 +14,15 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-
-private data class Bubble(
-    val row: Int,
-    val col: Int,
-    val colorIndex: Int
-)
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.sin
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -38,318 +35,345 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@Composable
-fun BubbleShooterGame() {
+private val bubbleColors = listOf(
+    Color(0xFFFF5252),
+    Color(0xFF40C4FF),
+    Color(0xFFFFD740),
+    Color(0xFF69F0AE),
+    Color(0xFFE040FB)
+)
 
-    val colors = listOf(
-        Color(0xFFFF477E),
-        Color(0xFF35C9FF),
-        Color(0xFFFFD43B),
-        Color(0xFF62E88B),
-        Color(0xFFB47AFF)
+private const val COLS = 8
+private const val ROWS = 9
+
+private fun createBoard(level: Int): List<List<Int>> {
+    val filledRows = (3 + (level - 1) / 3).coerceAtMost(7)
+    return List(ROWS) { row ->
+        List(COLS) { col ->
+            if (row < filledRows) {
+                (row + col + level) % bubbleColors.size
+            } else {
+                -1
+            }
+        }
+    }
+}
+
+private fun findGroup(
+    board: List<List<Int>>,
+    startRow: Int,
+    startCol: Int,
+    color: Int
+): List<Pair<Int, Int>> {
+    val found = mutableSetOf<Pair<Int, Int>>()
+    val queue = ArrayDeque<Pair<Int, Int>>()
+    queue.add(startRow to startCol)
+
+    val directions = listOf(
+        0 to 1, 0 to -1, 1 to 0, -1 to 0
     )
 
-    val columns = 8
-    val rows = 8
+    while (queue.isNotEmpty()) {
+        val (r, c) = queue.removeFirst()
 
-    val bubbles = remember {
-        mutableStateListOf<Bubble>().apply {
-            val pattern = listOf(
-                listOf(0, 0, 1, 1, 2, 2, 3, 3),
-                listOf(0, 0, 1, 1, 2, 2, 3, 3),
-                listOf(4, 4, 0, 0, 1, 1, 2, 2),
-                listOf(4, 4, 0, 0, 1, 1, 2, 2)
-            )
+        if (r !in 0 until ROWS || c !in 0 until COLS) continue
+        if (board[r][c] != color || (r to c) in found) continue
 
-            for (r in pattern.indices) {
-                for (c in 0 until columns) {
-                    add(Bubble(r, c, pattern[r][c]))
-                }
-            }
+        found.add(r to c)
+
+        directions.forEach { (dr, dc) ->
+            queue.add((r + dr) to (c + dc))
         }
     }
+    return found.toList()
+}
 
-    var currentColor by remember { mutableIntStateOf(0) }
+@Composable
+fun BubbleShooterGame() {
+    var level by remember { mutableIntStateOf(1) }
     var score by remember { mutableIntStateOf(0) }
+    var highScore by remember { mutableIntStateOf(0) }
     var shots by remember { mutableIntStateOf(0) }
+    var board by remember { mutableStateOf(createBoard(1)) }
+    var currentColor by remember { mutableIntStateOf(0) }
     var gameOver by remember { mutableStateOf(false) }
-    var message by remember {
-        mutableStateOf("Tap a column to shoot!")
+    var levelComplete by remember { mutableStateOf(false) }
+
+    var aimPoint by remember {
+        mutableStateOf(Offset(0f, 0f))
     }
+    var aiming by remember { mutableStateOf(false) }
 
-    fun resetGame() {
-        bubbles.clear()
+    val targetScore = level * 30
 
-        val pattern = listOf(
-            listOf(0, 0, 1, 1, 2, 2, 3, 3),
-            listOf(0, 0, 1, 1, 2, 2, 3, 3),
-            listOf(4, 4, 0, 0, 1, 1, 2, 2),
-            listOf(4, 4, 0, 0, 1, 1, 2, 2)
-        )
-
-        for (r in pattern.indices) {
-            for (c in 0 until columns) {
-                bubbles.add(Bubble(r, c, pattern[r][c]))
-            }
-        }
-
-        currentColor = 0
+    fun restartLevel() {
+        board = createBoard(level)
         score = 0
         shots = 0
+        currentColor = (level - 1) % bubbleColors.size
         gameOver = false
-        message = "Tap a column to shoot!"
+        levelComplete = false
+        aiming = false
+    }
+
+    fun nextLevel() {
+        level++
+        restartLevel()
     }
 
     fun shoot(column: Int) {
-        if (gameOver) return
+        if (gameOver || levelComplete) return
 
-        val row = (0 until rows).firstOrNull { r ->
-            bubbles.none { it.row == r && it.col == column }
+        val col = column.coerceIn(0, COLS - 1)
+        val row = (0 until ROWS).firstOrNull {
+            board[it][col] == -1
         }
 
         if (row == null) {
-            message = "Column full! Try another."
+            gameOver = true
             return
         }
 
-        val shotColor = currentColor
+        val updated = board.map { it.toMutableList() }.toMutableList()
+        updated[row][col] = currentColor
 
-        bubbles.add(Bubble(row, column, shotColor))
+        val group = findGroup(updated, row, col, currentColor)
+
+        if (group.size >= 3) {
+            group.forEach { (r, c) ->
+                updated[r][c] = -1
+            }
+            score += group.size * 10
+        }
+
+        board = updated.map { it.toList() }
         shots++
+        highScore = maxOf(highScore, score)
 
-        val connected = mutableSetOf<Pair<Int, Int>>()
-        val pending = ArrayDeque<Pair<Int, Int>>()
-
-        pending.add(Pair(row, column))
-        connected.add(Pair(row, column))
-
-        while (pending.isNotEmpty()) {
-            val point = pending.removeFirst()
-            val r = point.first
-            val c = point.second
-
-            val neighbors = listOf(
-                Pair(r - 1, c),
-                Pair(r + 1, c),
-                Pair(r, c - 1),
-                Pair(r, c + 1)
-            )
-
-            for (next in neighbors) {
-                val nr = next.first
-                val nc = next.second
-
-                if (nr !in 0 until rows || nc !in 0 until columns) {
-                    continue
-                }
-
-                val neighbor = bubbles.firstOrNull {
-                    it.row == nr && it.col == nc
-                }
-
-                if (
-                    neighbor != null &&
-                    neighbor.colorIndex == shotColor &&
-                    next !in connected
-                ) {
-                    connected.add(next)
-                    pending.add(next)
-                }
-            }
-        }
-
-        if (connected.size >= 3) {
-            bubbles.removeAll { bubble ->
-                Pair(bubble.row, bubble.col) in connected
-            }
-
-            score += connected.size * 10
-            message = "POP! +${connected.size * 10} points!"
-        } else {
-            message = "Keep matching the colors!"
-        }
-
-        currentColor = (currentColor + 1) % colors.size
-
-        if (bubbles.any { it.row >= rows - 1 }) {
+        if (score >= targetScore) {
+            levelComplete = true
+        } else if (board.last().any { it != -1 }) {
             gameOver = true
-            message = "GAME OVER! Final Score: $score"
         }
+
+        currentColor = (currentColor + 1) % bubbleColors.size
     }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        Color(0xFF211052),
-                        Color(0xFF49218B),
-                        Color(0xFF160D38)
-                    )
-                )
-            )
-            .padding(16.dp),
+            .background(Color(0xFF17132E))
+            .padding(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-
-        Spacer(modifier = Modifier.height(12.dp))
-
         Text(
-            text = "🫧 BUBBLE SHOOTER",
-            fontSize = 29.sp,
-            fontWeight = FontWeight.Black,
-            color = Color(0xFFFFE45C)
+            "BUBBLE SHOOTER",
+            color = Color.White,
+            fontSize = 27.sp,
+            fontWeight = FontWeight.ExtraBold
         )
 
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(Modifier.height(12.dp))
 
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceEvenly
         ) {
-            Text(
-                text = "⭐ SCORE: $score",
-                color = Color.White,
-                fontWeight = FontWeight.Bold,
-                fontSize = 17.sp
-            )
-
-            Text(
-                text = "🎯 SHOTS: $shots",
-                color = Color.White,
-                fontWeight = FontWeight.Bold,
-                fontSize = 17.sp
-            )
+            GameInfo("LEVEL", "$level")
+            GameInfo("SCORE", "$score")
+            GameInfo("BEST", "$highScore")
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(Modifier.height(12.dp))
 
         Text(
-            text = message,
-            color = Color(0xFFFFE45C),
-            fontSize = 16.sp,
+            "TARGET: $targetScore",
+            color = Color(0xFFFFD740),
             fontWeight = FontWeight.Bold
         )
 
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(Modifier.height(8.dp))
 
-        Canvas(
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
                 .weight(1f)
+                .fillMaxWidth()
                 .background(
-                    Color(0xFF160D3A),
-                    RoundedCornerShape(22.dp)
+                    Color(0xFF28234B),
+                    RoundedCornerShape(18.dp)
                 )
-                .pointerInput(currentColor, bubbles.size, gameOver) {
-                    detectTapGestures { tap ->
-                        val radius = size.width / 17f
-                        val column = (
-                            (tap.x / (radius * 2f))
-                                .toInt()
-                            ).coerceIn(0, columns - 1)
+                .padding(8.dp)
+        ) {
+            Canvas(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(
+                        board, currentColor, gameOver, levelComplete
+                    ) {
+                        detectDragGestures(
+                            onDragStart = {
+                                aiming = true
+                                aimPoint = it
+                            },
+                            onDrag = { change, _ ->
+                                aimPoint = change.position
+                            },
+                            onDragEnd = {
+                                if (aiming) {
+                                    val column = (
+                                        aimPoint.x /
+                                        (size.width / COLS)
+                                    ).toInt()
+                                    shoot(column)
+                                }
+                                aiming = false
+                            },
+                            onDragCancel = {
+                                aiming = false
+                            }
+                        )
+                    }
+            ) {
+                val cellWidth = size.width / COLS
+                val cellHeight = size.height / (ROWS + 2)
+                val radius = minOf(cellWidth, cellHeight) * 0.38f
 
-                        shoot(column)
+                for (r in 0 until ROWS) {
+                    for (c in 0 until COLS) {
+                        val colorIndex = board[r][c]
+                        if (colorIndex >= 0) {
+                            val center = Offset(
+                                c * cellWidth + cellWidth / 2,
+                                r * cellHeight + cellHeight / 2
+                            )
+                            drawCircle(
+                                color = bubbleColors[colorIndex],
+                                radius = radius,
+                                center = center
+                            )
+                            drawCircle(
+                                color = Color.White.copy(alpha = 0.35f),
+                                radius = radius * 0.25f,
+                                center = Offset(
+                                    center.x - radius * 0.3f,
+                                    center.y - radius * 0.3f
+                                )
+                            )
+                        }
                     }
                 }
-        ) {
 
-            val radius = size.width / 17f
-
-            bubbles.forEach { bubble ->
-
-                val center = Offset(
-                    x = radius + bubble.col * radius * 2f,
-                    y = radius + bubble.row * radius * 2f
+                val shooter = Offset(
+                    size.width / 2,
+                    size.height - cellHeight * 0.8f
                 )
 
-                drawCircle(
-                    color = colors[bubble.colorIndex],
-                    radius = radius * 0.91f,
-                    center = center
+                val aim = if (aiming) {
+                    Offset(
+                        aimPoint.x.coerceIn(0f, size.width),
+                        aimPoint.y.coerceIn(0f, shooter.y - 20f)
+                    )
+                } else {
+                    Offset(shooter.x, shooter.y - size.height * 0.42f)
+                }
+
+                val dx = aim.x - shooter.x
+                val dy = aim.y - shooter.y
+                val length = kotlin.math.sqrt(dx * dx + dy * dy)
+                    .coerceAtLeast(1f)
+
+                val endPoint = Offset(
+                    shooter.x + dx / length * size.height * 0.55f,
+                    shooter.y + dy / length * size.height * 0.55f
                 )
 
+                // Solid white aiming line
+                drawLine(
+                    color = Color.White,
+                    start = shooter,
+                    end = endPoint,
+                    strokeWidth = 4f,
+                    cap = StrokeCap.Round
+                )
+
+                // Shooter bubble
                 drawCircle(
-                    color = Color.White.copy(alpha = 0.7f),
-                    radius = radius * 0.20f,
+                    color = bubbleColors[currentColor],
+                    radius = radius * 1.15f,
+                    center = shooter
+                )
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.4f),
+                    radius = radius * 0.3f,
                     center = Offset(
-                        center.x - radius * 0.30f,
-                        center.y - radius * 0.30f
+                        shooter.x - radius * 0.3f,
+                        shooter.y - radius * 0.3f
                     )
                 )
             }
-
-            val cannonCenter = Offset(
-                size.width / 2f,
-                size.height - radius * 1.5f
-            )
-
-            drawCircle(
-                color = Color(0xFFFFB52E),
-                radius = radius * 1.35f,
-                center = cannonCenter
-            )
-
-            drawCircle(
-                color = colors[currentColor],
-                radius = radius,
-                center = cannonCenter
-            )
-
-            drawCircle(
-                color = Color.White.copy(alpha = 0.8f),
-                radius = radius * 0.23f,
-                center = Offset(
-                    cannonCenter.x - radius * 0.3f,
-                    cannonCenter.y - radius * 0.3f
-                )
-            )
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(Modifier.height(10.dp))
 
         Text(
-            text = "NEXT BUBBLE",
+            "DRAG TO AIM • RELEASE TO SHOOT",
             color = Color.White,
-            fontSize = 14.sp,
+            fontSize = 13.sp,
             fontWeight = FontWeight.Bold
         )
 
+        Spacer(Modifier.height(10.dp))
+
         Row(
-            horizontalArrangement = Arrangement.Center,
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .background(
-                        colors[currentColor],
-                        RoundedCornerShape(50)
-                    )
-            )
+            Button(onClick = { restartLevel() }) {
+                Text("RETRY")
+            }
+
+            Button(
+                onClick = { nextLevel() },
+                enabled = levelComplete
+            ) {
+                Text("NEXT LEVEL")
+            }
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
-
-        Button(
-            onClick = { resetGame() },
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(55.dp),
-            shape = RoundedCornerShape(28.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = Color(0xFFFFB52E)
-            )
-        ) {
+        if (levelComplete) {
             Text(
-                text = "🔄 RESTART GAME",
-                fontSize = 19.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = Color(0xFF42165F)
+                "LEVEL COMPLETED!",
+                color = Color(0xFF69F0AE),
+                fontWeight = FontWeight.Bold,
+                fontSize = 20.sp
             )
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
+        if (gameOver) {
+            Text(
+                "GAME OVER!",
+                color = Color(0xFFFF5252),
+                fontWeight = FontWeight.Bold,
+                fontSize = 20.sp
+            )
+        }
+    }
+}
+
+@Composable
+private fun GameInfo(label: String, value: String) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            label,
+            color = Color.LightGray,
+            fontSize = 11.sp
+        )
+        Text(
+            value,
+            color = Color.White,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold
+        )
     }
 }
